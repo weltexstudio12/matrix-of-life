@@ -1,0 +1,7 @@
+# Ignore Google Sheets files (can't be committed)
+*.gsheet
+*.csv
+
+# OS files
+.DS_Store
+Thumbs.db

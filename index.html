@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Matrix of Life - 3D Prototype</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #050505;
+            color: white;
+            font-family: 'Inter', sans-serif;
+            touch-action: none;
+            /* Prevent scrolling on mobile */
+        }
+
+        #info {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 10px;
+            border-radius: 8px;
+            pointer-events: none;
+            user-select: none;
+            border: 1px solid #333;
+        }
+
+        h1 {
+            margin: 0 0 5px 0;
+            font-size: 1.2rem;
+            background: linear-gradient(90deg, #00ff88, #00ccff);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        p {
+            margin: 0;
+            font-size: 0.8rem;
+            color: #ccc;
+        }
+
+        .controls {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px;
+            border: 1px solid #444;
+            border-radius: 12px;
+        }
+    </style>
+    <!-- Import Maps for Three.js -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
+                "@tweenjs/tween.js": "https://unpkg.com/@tweenjs/tween.js@23.1.1/dist/tween.esm.js"
+            }
+        }
+    </script>
+</head>
+
+<body>
+    <div id="info">
+        <h1>Matrix of Life</h1>
+        <p>X: Archetype | Y: Life Stage | Z: Realization</p>
+        <p>Right Click: Pan | Left Click: Rotate | Scroll: Zoom</p>
+    </div>
+
+    <!-- Data Layer -->
+    <script src="config.js"></script>
+    <script src="data.js"></script>
+    <script src="api.js"></script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { FontLoader } from 'three/addons/loaders/FontLoader.js';
+        import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+        import * as TWEEN from '@tweenjs/tween.js';
+
+        // --- Data Layer ---
+        // Static data from data.js (fallback)
+        // Dynamic data fetched via api.js from Google Sheets
+        const { ARCHETYPES, STAGES, STAGE_DATA, ARCHETYPE_DATA, LEVEL_DATA } = window;
+
+        // Runtime data (will be populated by API or fallback)
+        let CELEBRITIES = [];
+        let PATHS = {};
+
+
+
+
+
+        // --- Scene Setup ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x050505);
+        scene.fog = new THREE.FogExp2(0x050505, 0.015);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(40, 30, 60);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.toneMapping = THREE.ReinhardToneMapping;
+        document.body.appendChild(renderer.domElement);
+
+        // --- Post-Processing ---
+        const renderScene = new RenderPass(scene, camera);
+
+        const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.85);
+        bloomPass.threshold = 0;
+        bloomPass.strength = 1.2; // Neon glow intensity
+        bloomPass.radius = 0.5;
+
+        const composer = new EffectComposer(renderer);
+        composer.addPass(renderScene);
+        composer.addPass(bloomPass);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+
+        // --- Lighting ---
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+        scene.add(ambientLight);
+        const pointLight = new THREE.PointLight(0xffffff, 1);
+        pointLight.position.set(20, 50, 20);
+        scene.add(pointLight);
+
+        // --- Helpers: Grid & Axes ---
+        // We create a custom 3D grid interpretation
+        // X = Archetype (0-15), Y = Stage (0-7), Z = Level (0-100 scaled to 0-20)
+
+        function createLabel(text, x, y, z, size = 0.5, color = 0x888888, onCreated = null) {
+            const loader = new FontLoader();
+            loader.load('https://unpkg.com/three@0.160.0/examples/fonts/helvetiker_regular.typeface.json', function (font) {
+                const geometry = new TextGeometry(text, {
+                    font: font,
+                    size: size,
+                    height: 0.05,
+                });
+                const material = new THREE.MeshBasicMaterial({ color: color });
+                const mesh = new THREE.Mesh(geometry, material);
+                mesh.position.set(x, y, z);
+                // Billboarding (look at camera) is tricky with static text, simplified for now
+                scene.add(mesh);
+                if (onCreated) onCreated(mesh);
+            });
+        }
+
+
+
+
+
+
+
+
+
+        // --- Interaction Setup ---
+        // --- Interaction Setup ---
+        // --- Interaction Setup ---
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        const interactables = []; // Objects clickable
+        let pathMeshes = []; // Store path objects to remove them
+        let activePathId = null; // Track which path is open
+        let hoveredObj = null; // Track hovered object
+
+        // --- Modal UI ---
+        const modal = document.createElement('div');
+        modal.id = 'info-modal'; // Added ID for blocking clicks
+        modal.style.position = 'absolute';
+        modal.style.top = '50%';
+        modal.style.left = '50%';
+        modal.style.transform = 'translate(-50%, -50%)';
+        modal.style.background = 'rgba(5, 10, 15, 0.95)'; // Darker bg
+        modal.style.padding = '0'; // Reset padding for layout
+        modal.style.borderRadius = '16px';
+        modal.style.border = '1px solid #00ccff';
+        modal.style.color = '#fff';
+        modal.style.width = '500px'; // Wider for dossier
+        modal.style.maxWidth = '90%';
+        modal.style.display = 'none';
+        modal.style.boxShadow = '0 0 30px rgba(0, 204, 255, 0.4)';
+        modal.style.zIndex = '1000';
+        modal.style.overflow = 'hidden'; // For image containment
+        modal.style.fontFamily = "'Inter', sans-serif";
+        modal.style.opacity = '0';
+        modal.style.transition = 'opacity 0.3s ease-in-out';
+
+        modal.innerHTML = `
+            <div id="modal-header" style="background: linear-gradient(90deg, #004466, #001122); padding: 15px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #00ccff;">
+                <h2 id="modal-title" style="margin:0; color: #00ff88; font-size: 1.2rem;">Title</h2>
+                <button id="close-modal" style="background: transparent; border: none; color: #888; font-size: 1.5rem; cursor: pointer;">&times;</button>
+            </div>
+            <div id="modal-body" style="display: flex; padding: 20px;">
+                <div id="modal-img-container" style="flex: 0 0 120px; margin-right: 20px;">
+                    <img id="modal-img" src="" alt="Photo" style="width: 100%; border-radius: 8px; border: 2px solid #333;">
+                </div>
+                <div id="modal-text" style="flex: 1;">
+                    <div id="modal-content"></div>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+
+        document.getElementById('close-modal').addEventListener('click', (e) => {
+            e.stopPropagation(); // Stop event from bubbling to window
+            modal.style.opacity = '0';
+            setTimeout(() => { modal.style.display = 'none'; }, 300);
+        });
+
+        window.addEventListener('mousemove', (event) => {
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+        });
+
+        window.addEventListener('click', (event) => {
+            // Ignore clicks if interacting with UI (Info, Controls, or Modal)
+            if (event.target.closest('#info') ||
+                event.target.closest('.controls') ||
+                event.target.closest('#info-modal')) return;
+
+            // Mouse is already updated via mousemove listener, but we keep this for consistency if needed
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(interactables);
+
+            if (intersects.length > 0) {
+                const object = intersects[0].object;
+                const userData = object.userData;
+                const contentDiv = document.getElementById('modal-content');
+                const imgContainer = document.getElementById('modal-img-container');
+                const img = document.getElementById('modal-img');
+                const title = document.getElementById('modal-title');
+
+                // Reset layout
+                imgContainer.style.display = 'none';
+
+                // --- 1. Special Case: Celebrities with Paths ---
+                if (userData.celebrityData && userData.celebrityData.hasPath) {
+                    togglePath(userData.celebrityData.id);
+                    // Continue to show modal
+                }
+
+                // --- 2. Standard Click Info ---
+                if (userData.stageName && STAGE_DATA[userData.stageName]) {
+                    const data = STAGE_DATA[userData.stageName];
+                    title.innerText = data.title;
+                    contentDiv.innerHTML = `
+                        <p><strong>Задача:</strong> ${data.task}</p>
+                        <p><strong>Результат:</strong> ${data.result}</p>
+                    `;
+                    modal.style.display = 'block';
+                    // Trigger reflow
+                    void modal.offsetWidth;
+                    modal.style.opacity = '1';
+                } else if (userData.typeName && ARCHETYPE_DATA[userData.typeName]) {
+                    const data = ARCHETYPE_DATA[userData.typeName];
+                    title.innerText = data.title;
+                    contentDiv.innerHTML = `
+                        <p><strong>Характеристика:</strong> ${data.desc}</p>
+                        <p><strong>Профессии:</strong> ${data.jobs}</p>
+                     `;
+                    modal.style.display = 'block';
+                    void modal.offsetWidth;
+                    modal.style.opacity = '1';
+                } else if (userData.levelVal && LEVEL_DATA[userData.levelVal]) {
+                    const data = LEVEL_DATA[userData.levelVal];
+                    title.innerText = data.title;
+                    contentDiv.innerHTML = `<p>${data.desc}</p>`;
+                    modal.style.display = 'block';
+                    void modal.offsetWidth;
+                    modal.style.opacity = '1';
+                } else if (userData.celebrityData) {
+                    const data = userData.celebrityData;
+                    title.innerText = data.name + " (" + data.type + ")";
+
+                    // Show Image (Placeholder)
+                    img.src = data.photo || "https://ui-avatars.com/api/?name=" + data.name;
+                    imgContainer.style.display = 'block';
+
+                    let extraHtml = '';
+                    if (data.advice) {
+                        extraHtml = `<div style="margin-top: 15px; padding: 10px; background: rgba(0, 255, 136, 0.1); border-left: 3px solid #00ff88; font-size: 0.9em;"><strong>💡 Совет уровня:</strong><br>${data.advice}</div>`;
+                    }
+
+                    contentDiv.innerHTML = `
+                        <p style="color: #ccc; font-style: italic; margin-bottom: 10px;">${data.desc}</p>
+                        <hr style="border: 0; border-top: 1px solid #333; margin: 10px 0;">
+                        <p style="font-size: 0.9rem; line-height: 1.4;">${data.context}</p>
+                        ${extraHtml}
+                        <div style="margin-top: 10px; font-size: 0.8rem; color: #888;">
+                            <span>Stage: ${data.stage}</span> • <span>Level: ${data.level}</span>
+                        </div>
+                    `;
+                    modal.style.display = 'block';
+                    void modal.offsetWidth;
+                    modal.style.opacity = '1';
+                }
+            }
+        });
+
+
+
+
+        // --- Helpers: Z-Position Logic (1 to 7) ---
+        // 1 (Ideal) = Front (+15), 7 (Horror) = Back (-15)
+        const getZPos = (level) => {
+            return 15 - (level - 1) * 5;
+        }
+
+        // --- Logic: Coordinates Mapping ---
+        const getPosition = (type, stage, level) => {
+            const x = (ARCHETYPES.indexOf(type) - 7.5) * 3; // Spread archetypes
+            const y = (STAGES.indexOf(stage)) * 5;          // Vertical stages
+            const z = getZPos(level);
+            return new THREE.Vector3(x, y, z);
+        }
+
+        // --- Logic: Dynamic Color System ---
+        function getDynamicColor(typeName, stageName, levelVal) {
+            // 1. Hue = Archetype (0-15 mapped to 0-360)
+            const typeIndex = ARCHETYPES.indexOf(typeName);
+            const hue = typeIndex / 16; // 0.0 to 1.0
+
+            // 2. Saturation = Stage (0-7 mapped to 0.2-1.0)
+            // Infant (0) = Less saturated? Or opposite? 
+            // User requested: "Saturation for Age". 
+            // Let's assume Older = More Developed = More Saturated.
+            const stageIndex = STAGES.indexOf(stageName);
+            const saturation = 0.3 + (stageIndex / 7) * 0.7; // 0.3 to 1.0
+
+            // 3. Lightness = Level (1-7 mapped to 0.9-0.1)
+            // Level 1 (Ideal) = Bright! Level 7 (Crash) = Dark.
+            // But for Bloom, we need High Lightness. 
+            // HSL L: 0.5 is "pure color". >0.5 is tint (white), <0.5 is shade (black).
+            // We want 1->0.6 (Bright), 7->0.1 (Dark)
+            const lightness = 0.1 + ((8 - levelVal) / 7) * 0.6; // 0.1 to 0.7
+
+            const color = new THREE.Color();
+            color.setHSL(hue, saturation, lightness);
+            return color;
+        }
+
+        // --- Logic: Path Rendering (Generalized) ---
+        function togglePath(personId) {
+            // If clicking same person, toggle off. If different, switch.
+            if (activePathId === personId) {
+                clearPath();
+                activePathId = null;
+                return;
+            }
+
+            // Switch path
+            clearPath();
+            activePathId = personId;
+            renderPath(personId);
+        }
+
+        function clearPath() {
+            pathMeshes.forEach(obj => {
+                scene.remove(obj);
+                const idx = interactables.indexOf(obj);
+                if (idx > -1) interactables.splice(idx, 1);
+            });
+            pathMeshes = [];
+        }
+
+        function renderPath(personId) {
+            const dataPath = PATHS[personId];
+            if (!dataPath) return;
+
+            let prevPos = null;
+
+            dataPath.forEach((step, i) => {
+                const pos = getPosition(step.type, step.stage, step.level);
+
+                // Use Dynamic Color
+                const colorObj = getDynamicColor(step.type, step.stage, step.level);
+                const color = colorObj.getHex();
+
+                const geo = new THREE.SphereGeometry(0.6, 32, 32);
+                const mat = new THREE.MeshStandardMaterial({
+                    color: color,
+                    emissive: color,
+                    emissiveIntensity: 0.6,
+                    transparent: (i < 2),
+                    opacity: 0.8
+                });
+                const node = new THREE.Mesh(geo, mat);
+                node.position.copy(pos);
+
+                // Animation: Scale up
+                node.scale.set(0, 0, 0);
+                new TWEEN.Tween(node.scale)
+                    .to({ x: 1, y: 1, z: 1 }, 600)
+                    .easing(TWEEN.Easing.Back.Out)
+                    .delay(i * 100) // Stagger
+                    .start();
+
+                node.userData = {
+                    celebrityData: {
+                        name: `Step ${step.step}: ${step.name}`,
+                        type: step.type,
+                        stage: step.stage,
+                        level: step.level,
+                        desc: step.desc,
+                        context: step.context,
+                        photo: step.photo || `https://ui-avatars.com/api/?name=${step.step}&background=random`
+                    }
+                };
+
+                scene.add(node);
+                pathMeshes.push(node);
+                interactables.push(node);
+
+                // Connector
+                if (prevPos) {
+                    const lineGeo = new THREE.BufferGeometry().setFromPoints([prevPos, pos]);
+                    const lineMat = new THREE.LineDashedMaterial({
+                        color: 0xffffff,
+                        dashSize: 1,
+                        gapSize: 0.5,
+                        linewidth: 2,
+                        transparent: true,
+                        opacity: 0.5
+                    });
+                    const line = new THREE.Line(lineGeo, lineMat);
+                    line.computeLineDistances();
+                    scene.add(line);
+                    pathMeshes.push(line);
+                }
+                prevPos = pos;
+            });
+        }
+
+
+
+
+        // --- Visualization: Matrix Structure ---
+        // 1. Vertical Pillars (Archetypes)
+        ARCHETYPES.forEach((type, i) => {
+            const x = (i - 7.5) * 3;
+
+            // Logic: Dynamic Color Hue
+            const hue = i / 16;
+            const typeColor = new THREE.Color().setHSL(hue, 0.8, 0.5);
+
+            // Floor Label
+            const hitBoxGeo = new THREE.BoxGeometry(2.5, 5, 2);
+            const hitBoxMat = new THREE.MeshBasicMaterial({ visible: false });
+            const hitBox = new THREE.Mesh(hitBoxGeo, hitBoxMat);
+
+            createLabel(type, x, -2, 18, 0.6, typeColor.getHex(), (mesh) => {
+                hitBox.userData.linkedMesh = mesh;
+            }); // Moved label slightly forward
+
+            // Clickable HitBox for Archetype
+            hitBox.position.set(x, 0, 18); // Match floor label
+            hitBox.userData = { typeName: type };
+            scene.add(hitBox);
+            interactables.push(hitBox);
+
+            // Pillar Line
+            const geo = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(x, 0, -18),
+                new THREE.Vector3(x, 40, -18), // Back (Level 7)
+                new THREE.Vector3(x, 0, 18),
+                new THREE.Vector3(x, 40, 18)   // Front (Level 1)
+            ]);
+            // Use colored line
+            const mat = new THREE.LineBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.3 });
+            scene.add(new THREE.LineSegments(geo, mat));
+        });
+
+        // 2. Horizontal Planes (Stages)
+        STAGES.forEach((stage, i) => {
+            const y = i * 5;
+
+            // Interactive Label Group
+            const hitBoxGeo = new THREE.BoxGeometry(10, 2, 2);
+            const hitBoxMat = new THREE.MeshBasicMaterial({ visible: false }); // Invisible
+            const hitBox = new THREE.Mesh(hitBoxGeo, hitBoxMat);
+
+            createLabel(stage, -28, y, 0, 0.7, 0xaaaaaa, (mesh) => {
+                hitBox.userData.linkedMesh = mesh;
+            });
+
+            // Add an invisible clickable box
+            hitBox.position.set(-26, y + 0.5, 0);
+            hitBox.userData = { stageName: stage };
+            scene.add(hitBox);
+            interactables.push(hitBox);
+
+            // Grid (extended for new depth)
+            const planeGeo = new THREE.GridHelper(50, 10, 0x222222, 0x111111);
+            planeGeo.position.set(0, y, 0);
+            planeGeo.scale.set(1, 0.75, 0.75); // Stretched Z to cover -18 to 18
+            scene.add(planeGeo);
+        });
+
+        // 3. Z-Axis Levels (Visual indicators on the right side)
+        for (let l = 1; l <= 7; l++) {
+            const z = getZPos(l);
+            const label = `Lv.${l}`;
+            // Place on the right side
+            const hitBoxGeo = new THREE.BoxGeometry(5, 5, 2);
+            const hitBoxMat = new THREE.MeshBasicMaterial({ visible: false });
+            const hitBox = new THREE.Mesh(hitBoxGeo, hitBoxMat);
+
+            createLabel(label, 28, 0, z, 0.6, 0xffaa00, (mesh) => {
+                hitBox.userData.linkedMesh = mesh;
+            });
+
+            // Hitbox
+            hitBox.position.set(28, 2, z);
+            hitBox.userData = { levelVal: l };
+            scene.add(hitBox);
+            interactables.push(hitBox);
+
+            // Subtle line across Z
+            const lineGeo = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(-25, 0, z),
+                new THREE.Vector3(25, 0, z)
+            ]);
+            const lineMat = new THREE.LineBasicMaterial({ color: 0x444400, transparent: true, opacity: 0.2 });
+            // scene.add(new THREE.Line(lineGeo, lineMat)); // Optional visual guide
+        }
+
+        // --- Visualization: Entities (Celebrities & User) ---
+        // Moved to renderEntities() for async loading support
+        function renderEntities() {
+            CELEBRITIES.forEach(person => {
+                const pos = getPosition(person.type, person.stage, person.level);
+
+                // Logic: Dynamic Color
+                const colorObj = getDynamicColor(person.type, person.stage, person.level);
+                let color = colorObj.getHex();
+
+                // Sphere
+                const isUser = person.name.includes("You");
+                if (!isUser) {
+                    color = 0x666666; // Grey for others (inactive state)
+                }
+                const size = isUser ? 0.8 : 0.5;
+
+                const geo = new THREE.SphereGeometry(size, 32, 32);
+                const mat = new THREE.MeshStandardMaterial({
+                    color: color,
+                    emissive: color,
+                    emissiveIntensity: 0.8,
+                    roughness: 0.1,
+                    metalness: 0.5
+                });
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.position.copy(pos);
+
+                // DATA BINDING FOR CLICK
+                mesh.userData = { celebrityData: person };
+                interactables.push(mesh); // Make clickable
+
+                scene.add(mesh);
+
+                // Label
+                createLabel(person.name, pos.x + 0.8, pos.y + 0.5, pos.z, 0.4, 0xffffff);
+
+                // Drop line to floor
+                const lineGeo = new THREE.BufferGeometry().setFromPoints([
+                    pos,
+                    new THREE.Vector3(pos.x, 0, pos.z)
+                ]);
+                const lineMat = new THREE.LineBasicMaterial({ color: color, transparent: true, opacity: 0.2 });
+                scene.add(new THREE.Line(lineGeo, lineMat));
+            });
+        }
+
+
+
+        // --- Animation Loop ---
+        function animate() {
+            requestAnimationFrame(animate);
+            TWEEN.update(); // Update animations logic
+
+            // Hover Logic
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(interactables);
+
+            if (intersects.length > 0) {
+                let object = intersects[0].object;
+
+                // Redirect to linked mesh if exists (e.g. HitBox -> TextLabel)
+                if (object.userData.linkedMesh) {
+                    object = object.userData.linkedMesh;
+                }
+
+                if (hoveredObj !== object) {
+                    // Restore previous
+                    if (hoveredObj) {
+                        unhighlightObject(hoveredObj);
+                    }
+
+                    // Set new
+                    hoveredObj = object;
+                    document.body.style.cursor = 'pointer';
+                    highlightObject(hoveredObj);
+                }
+            } else {
+                if (hoveredObj) {
+                    unhighlightObject(hoveredObj);
+                    hoveredObj = null;
+                    document.body.style.cursor = 'default';
+                }
+            }
+
+            controls.update();
+            // renderer.render(scene, camera);
+            composer.render();
+
+
+        }
+
+        function highlightObject(obj) {
+            if (obj.material.isMeshStandardMaterial) {
+                // Emissive flow
+                if (obj.userData.originalEmissive === undefined) {
+                    obj.userData.originalEmissive = obj.material.emissiveIntensity;
+                }
+                obj.material.emissiveIntensity = obj.userData.originalEmissive + 0.5;
+            } else if (obj.material.isMeshBasicMaterial) {
+                // Color flow (Text)
+                if (!obj.userData.originalColor) {
+                    obj.userData.originalColor = obj.material.color.clone();
+                }
+                obj.material.color.setHex(0xffffff); // White highlight
+            }
+        }
+
+        function unhighlightObject(obj) {
+            if (obj.material.isMeshStandardMaterial) {
+                if (obj.userData.originalEmissive !== undefined) {
+                    obj.material.emissiveIntensity = obj.userData.originalEmissive;
+                }
+            } else if (obj.material.isMeshBasicMaterial) {
+                if (obj.userData.originalColor) {
+                    obj.material.color.copy(obj.userData.originalColor);
+                }
+            }
+        }
+
+        // --- Async Initialization ---
+        async function init() {
+            console.log('[Matrix] Initializing...');
+
+            // Start with local data as fallback
+            CELEBRITIES = window.CELEBRITIES || [];
+            PATHS = window.PATHS || {};
+            console.log('[Matrix] Local fallback:', CELEBRITIES.length, 'characters');
+
+            // Try to fetch from Google Sheets
+            if (window.CONFIG?.SHEET_ID && window.API) {
+                try {
+                    console.log('[Matrix] Fetching from Google Sheets...');
+                    const apiCharacters = await window.API.fetchCharacters();
+
+                    if (apiCharacters && apiCharacters.length > 0) {
+                        CELEBRITIES = apiCharacters;
+                        const characterIds = CELEBRITIES.map(c => c.id);
+                        PATHS = await window.API.fetchAllPaths(characterIds);
+                        console.log('[Matrix] Loaded from Sheets:', CELEBRITIES.length, 'characters');
+                    }
+                } catch (error) {
+                    console.warn('[Matrix] Sheets fetch failed:', error);
+                }
+            }
+
+            // Render
+            renderEntities();
+            animate();
+            console.log('[Matrix] Ready!');
+        }
+
+        init();
+
+        // --- Resize Handler ---
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+
+</html>
